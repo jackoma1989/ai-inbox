@@ -1,0 +1,21 @@
+# 密钥与本地数据（绝不入库）
+server/.env
+.env
+server/data/
+*.db
+*.db.bak.*
+private.*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# 编辑器 / 系统
+.DS_Store
+.idea/
+.vscode/

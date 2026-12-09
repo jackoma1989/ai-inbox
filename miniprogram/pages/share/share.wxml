@@ -1,0 +1,35 @@
+<view class="page" wx:if="{{item}}">
+  <view class="card">
+    <view class="meta">
+      <view class="msg-source">{{item.source || '未知来源'}}</view>
+      <view class="time">{{timeText}}</view>
+    </view>
+    <view class="title">{{item.title || '(无标题)'}}</view>
+    <view class="tags-section" wx:if="{{item.tags.length > 0}}">
+      <text class="tag" wx:for="{{item.tags}}" wx:for-item="t" wx:key="*this">{{t}}</text>
+    </view>
+  </view>
+
+  <view class="card content-card">
+    <view class="section-title">正文</view>
+    <view class="content">
+      <wemark md="{{item.content || '(无正文)'}}" link="{{false}}" highlight="{{false}}" />
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{item.url}}">
+    <view class="section-title">原文链接</view>
+    <view class="link-row" bindtap="copyUrl">
+      <view class="link-text">{{item.url}}</view>
+      <view class="link-copy">复制</view>
+    </view>
+  </view>
+
+  <view class="shared-tip">这是一条只读分享内容 · 由 AI 收件箱生成</view>
+  <button class="home-btn" bindtap="goHome">打开我的收件箱</button>
+</view>
+
+<view class="empty-state" wx:elif="{{!loading}}">
+  <view class="tip">{{error}}</view>
+</view>
+<view class="loading-more" wx:if="{{loading}}">加载中…</view>

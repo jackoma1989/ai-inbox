@@ -1,0 +1,8 @@
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-dotenv==1.2.4
+pydantic==2.14.4
+# 归档自动清理定时任务（3.x 稳定线；4.x API 不同，暂不升级）
+apscheduler==3.11.3
+# IANA 时区数据：保证 slim 镜像里 ZoneInfo("Asia/Shanghai") 一定可用
+tzdata==2026.6

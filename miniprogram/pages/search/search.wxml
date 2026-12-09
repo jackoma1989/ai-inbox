@@ -1,0 +1,55 @@
+<view class="page">
+  <!-- 搜索框 -->
+  <view class="search-bar">
+    <view class="search-input-wrap">
+      <text class="search-icon">🔍</text>
+      <input class="search-input" placeholder="搜索标题或正文" value="{{keyword}}"
+             bindinput="onKeywordInput" bindconfirm="onSearch" confirm-type="search" />
+      <text class="clear" wx:if="{{keyword}}" bindtap="clearKeyword">×</text>
+    </view>
+    <view class="search-btn" bindtap="onSearch">搜索</view>
+  </view>
+
+  <!-- 筛选条件 -->
+  <view class="filter-section" wx:if="{{sources.length || tags.length}}">
+    <view class="filter-group" wx:if="{{sources.length}}">
+      <view class="filter-label">来源</view>
+      <view class="chips">
+        <view class="chip {{selectedSource === s ? 'active' : ''}}" wx:for="{{sources}}" wx:for-item="s" wx:key="*this"
+              data-source="{{s}}" bindtap="selectSource">{{s}}</view>
+      </view>
+    </view>
+    <view class="filter-group" wx:if="{{tags.length}}">
+      <view class="filter-label">标签</view>
+      <view class="chips">
+        <view class="chip {{selectedTag === t ? 'active' : ''}}" wx:for="{{tags}}" wx:for-item="t" wx:key="*this"
+              data-tag="{{t}}" bindtap="selectTag">{{t}}</view>
+      </view>
+    </view>
+    <view class="reset" wx:if="{{searched}}" bindtap="resetFilters">清除筛选</view>
+  </view>
+
+  <!-- 结果 -->
+  <view class="result-area" wx:if="{{searched}}">
+    <view class="result-count" wx:if="{{!loading}}">找到 {{total}} 条结果</view>
+    <block wx:if="{{results.length}}">
+      <view class="result-card" wx:for="{{results}}" wx:key="id" data-id="{{item.id}}" bindtap="goDetail">
+        <view class="result-top">
+          <view class="msg-source">{{item.source || '未知来源'}}</view>
+          <view class="time">{{item.timeText}}</view>
+        </view>
+        <view class="result-title">{{item.title || '(无标题)'}}</view>
+        <view class="result-excerpt">{{item.excerpt}}</view>
+      </view>
+    </block>
+    <view class="empty-state" wx:elif="{{!loading}}">
+      <view class="icon">🔍</view>
+      <view class="tip">没有找到匹配的内容</view>
+    </view>
+  </view>
+
+  <view class="empty-state" wx:else>
+    <view class="icon">🔎</view>
+    <view class="tip">输入关键词或选择筛选条件</view>
+  </view>
+</view>

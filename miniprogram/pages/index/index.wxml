@@ -1,0 +1,90 @@
+<view class="page">
+  <!-- 顶部统计条 -->
+  <view class="header">
+    <view class="header-row">
+      <view class="header-title">收件箱</view>
+      <view class="header-actions">
+        <view class="search-btn" bindtap="goSearch">🔍 搜索</view>
+        <view class="icon-btn" bindtap="goSettings">⚙</view>
+      </view>
+    </view>
+    <view class="header-sub">共 {{stats.total}} 条 · 未读 {{counts.unread}} · 归档 {{counts.archive}} · 收藏 {{counts.starred}} · 知识库 {{counts.knowledge}}</view>
+    <!-- 邮箱式四分类：默认未读，读完后自动进入归档，标星进入收藏，入库进入知识库 -->
+    <view class="filters">
+      <view class="filter {{filter === 'unread' ? 'active' : ''}}" data-filter="unread" bindtap="setFilter">
+        未读<text class="filter-count">{{counts.unread}}</text>
+      </view>
+      <view class="filter {{filter === 'archive' ? 'active' : ''}}" data-filter="archive" bindtap="setFilter">
+        归档<text class="filter-count">{{counts.archive}}</text>
+      </view>
+      <view class="filter {{filter === 'starred' ? 'active' : ''}}" data-filter="starred" bindtap="setFilter">
+        收藏<text class="filter-count">{{counts.starred}}</text>
+      </view>
+      <view class="filter {{filter === 'knowledge' ? 'active' : ''}}" data-filter="knowledge" bindtap="setFilter">
+        知识库<text class="filter-count">{{counts.knowledge}}</text>
+      </view>
+    </view>
+    <!-- 未读 / 归档 / 收藏 / 知识库四个分类通用的多选操作条 -->
+    <view class="batch-bar" wx:if="{{multiSelect}}">
+      <view class="batch-info">已选 {{selectedCount}} 条</view>
+      <view class="batch-actions">
+        <view class="batch-btn" bindtap="selectAll">{{selectedCount === items.length ? '取消全选' : '全选'}}</view>
+        <view class="batch-btn" bindtap="batchStar" wx:if="{{filter !== 'starred'}}">收藏</view>
+        <view class="batch-btn" bindtap="batchKnowledge" wx:if="{{filter !== 'knowledge'}}">入知识库</view>
+        <view class="batch-btn danger" bindtap="batchDelete">删除</view>
+        <view class="batch-btn" bindtap="cancelMulti">取消</view>
+      </view>
+    </view>
+    <view class="archive-tip" wx:if="{{!multiSelect}}">
+      {{filter === 'starred' || filter === 'knowledge' ? '长按消息可多选，批量删除' : '长按消息可多选，批量删除、收藏或入知识库'}}
+    </view>
+    <view class="demo-tip" wx:if="{{demo}}" bindtap="goSettings">演示数据模式 · 点这里连接自己的服务器 ›</view>
+  </view>
+
+  <!-- 消息列表 -->
+  <view class="list">
+    <block wx:if="{{items.length > 0}}">
+      <view class="msg-card {{item.is_read ? '' : 'unread'}} {{item.selected ? 'selected' : ''}}" wx:for="{{items}}" wx:key="id"
+            data-id="{{item.id}}" bindtap="onItemTap" bindlongpress="onLongPress">
+        <view class="msg-top">
+          <view class="msg-source-wrap">
+            <view class="check {{item.selected ? 'checked' : ''}}" wx:if="{{multiSelect}}">{{item.selected ? '✓' : ''}}</view>
+            <view class="unread-dot" wx:if="{{!item.is_read}}"></view>
+            <view class="msg-source">{{item.source || '未知来源'}}</view>
+          </view>
+          <view class="msg-time">{{item.timeText}}</view>
+        </view>
+        <view class="msg-title">{{item.title || '(无标题)'}}</view>
+        <view class="msg-excerpt" wx:if="{{item.excerpt}}">{{item.excerpt}}</view>
+        <view class="msg-bottom">
+          <view class="tags">
+            <text class="tag" wx:for="{{item.tags}}" wx:for-item="t" wx:key="*this">{{t}}</text>
+          </view>
+          <!-- 已在知识库里：显示紧凑的同步状态标签 -->
+          <view class="kb-status kb-{{item.kb_sync_status || 'pending'}}" wx:if="{{item.is_knowledge}}">{{item.kbStatusText}}</view>
+          <view class="msg-actions" wx:if="{{!multiSelect}}">
+            <view class="kb-btn {{item.is_knowledge ? 'on' : ''}}"
+                  data-id="{{item.id}}" data-knowledge="{{item.is_knowledge}}" catchtap="toggleKnowledge">
+              📚{{item.is_knowledge ? '出库' : '入库'}}
+            </view>
+            <view class="star {{item.is_starred ? 'starred' : ''}}"
+                  data-id="{{item.id}}" data-starred="{{item.is_starred}}" catchtap="toggleStar">
+              {{item.is_starred ? '★' : '☆'}}
+            </view>
+          </view>
+        </view>
+      </view>
+      <view class="loading-more" wx:if="{{items.length < total}}">
+        {{loadingMore ? '加载中…' : '上拉加载更多'}}
+      </view>
+      <view class="loading-more" wx:else>已全部加载</view>
+    </block>
+
+    <view class="empty-state" wx:elif="{{!loading}}">
+      <view class="icon">📭</view>
+      <view class="tip">{{filter === 'unread' ? '没有未读消息，全部读完啦' : filter === 'archive' ? '归档里还没有消息' : filter === 'starred' ? '还没有收藏的消息，点列表右侧 ☆ 标星后会自动移到这里' : '知识库还没有内容，点列表右侧「入库」把消息收进来'}}</view>
+    </view>
+
+    <view class="loading-more" wx:if="{{loading}}">加载中…</view>
+  </view>
+</view>

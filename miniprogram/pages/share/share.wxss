@@ -1,0 +1,31 @@
+.page { padding: 24rpx; }
+.card {
+  background: #fff;
+  border-radius: 18rpx;
+  padding: 28rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 4rpx 18rpx rgba(30,50,100,0.05);
+}
+.meta { display: flex; justify-content: space-between; align-items: center; }
+.msg-source { font-size: 22rpx; color: #4A6CF7; background: #EDF1FF; padding: 2rpx 14rpx; border-radius: 6rpx; }
+.time { font-size: 22rpx; color: #A8B0C0; }
+.title { font-size: 38rpx; font-weight: 600; margin: 20rpx 0; color: #1A2233; line-height: 1.4; }
+.tags-section { display: flex; flex-wrap: wrap; gap: 10rpx; }
+.tag { font-size: 22rpx; color: #4A6CF7; background: #EDF1FF; padding: 4rpx 14rpx; border-radius: 6rpx; }
+.section-title { font-size: 24rpx; color: #A8B0C0; margin-bottom: 16rpx; font-weight: 500; }
+.content { font-size: 28rpx; color: #3A4459; line-height: 1.8; word-break: break-all; }
+.link-row { display: flex; align-items: center; gap: 16rpx; }
+.link-text { flex: 1; font-size: 24rpx; color: #4A6CF7; word-break: break-all; }
+.link-copy { font-size: 24rpx; color: #4A6CF7; border: 2rpx solid #4A6CF7; padding: 6rpx 20rpx; border-radius: 8rpx; }
+.shared-tip { text-align: center; font-size: 22rpx; color: #A8B0C0; margin: 28rpx 0 20rpx; }
+.home-btn {
+  background: #4A6CF7;
+  color: #fff;
+  font-size: 28rpx;
+  border-radius: 14rpx;
+  padding: 20rpx;
+}
+.home-btn::after { border: none; }
+.empty-state { padding: 100rpx 40rpx; text-align: center; }
+.empty-state .tip { font-size: 27rpx; color: #8A94A6; }
+.loading-more { text-align: center; font-size: 24rpx; color: #A8B0C0; padding: 30rpx; }

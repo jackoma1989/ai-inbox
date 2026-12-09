@@ -1,0 +1,32 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/detail/detail",
+    "pages/search/search",
+    "pages/tags/tags",
+    "pages/login/login",
+    "pages/settings/settings",
+    "pages/share/share"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#4A6CF7",
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "AI 收件箱",
+    "backgroundColor": "#F4F6FA",
+    "backgroundTextStyle": "light",
+    "enablePullDownRefresh": false
+  },
+  "tabBar": {
+    "color": "#8A94A6",
+    "selectedColor": "#4A6CF7",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "收件箱" },
+      { "pagePath": "pages/tags/tags", "text": "标签" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

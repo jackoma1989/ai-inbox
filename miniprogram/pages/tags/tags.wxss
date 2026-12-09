@@ -1,0 +1,52 @@
+.page { padding: 24rpx; min-height: 100vh; }
+
+/* 五项统计：375px 屏宽下每格约 137rpx，「知识库」三字在 20rpx 字号下不会被挤换行 */
+.stats-row { display: flex; gap: 10rpx; }
+.stat-box {
+  flex: 1;
+  min-width: 0;
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 24rpx 0;
+  text-align: center;
+  box-shadow: 0 4rpx 18rpx rgba(30,50,100,0.05);
+}
+.stat-num { font-size: 36rpx; font-weight: 600; color: #4A6CF7; }
+.stat-label { font-size: 20rpx; color: #A8B0C0; margin-top: 6rpx; white-space: nowrap; }
+
+.section { background: #fff; border-radius: 16rpx; padding: 28rpx; margin-top: 20rpx; }
+.section-title { font-size: 28rpx; font-weight: 600; margin-bottom: 20rpx; color: #1A2233; }
+
+.source-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 16rpx 0;
+  border-bottom: 2rpx solid #F4F6FA;
+  font-size: 27rpx;
+}
+.source-item:last-child { border-bottom: none; }
+.source-name { color: #3A4459; }
+.source-count { color: #A8B0C0; }
+
+.tag-cloud { display: flex; flex-wrap: wrap; gap: 16rpx; }
+.tag-chip {
+  padding: 12rpx 24rpx;
+  background: #EDF1FF;
+  color: #4A6CF7;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+}
+.tag-chip.active { background: #4A6CF7; color: #fff; }
+.tag-count { opacity: 0.7; font-size: 22rpx; margin-left: 6rpx; }
+
+.result-card {
+  background: #F8F9FC;
+  border-radius: 14rpx;
+  padding: 20rpx;
+  margin-bottom: 14rpx;
+}
+.result-top { display: flex; justify-content: space-between; align-items: center; }
+.msg-source { font-size: 22rpx; color: #4A6CF7; }
+.time { font-size: 22rpx; color: #A8B0C0; }
+.result-title { font-size: 28rpx; font-weight: 600; margin: 10rpx 0 6rpx; }
+.result-excerpt { font-size: 24rpx; color: #7A8499; }

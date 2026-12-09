@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "分享内容",
+  "usingComponents": {
+    "wemark": "/components/wemark/wemark"
+  }
+}

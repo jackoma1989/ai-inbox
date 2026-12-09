@@ -1,0 +1,34 @@
+<view class="login-page">
+  <view class="brand">
+    <view class="brand-icon">✉</view>
+    <view class="brand-title">AI 收件箱</view>
+    <view class="brand-sub">你的私人信息管家</view>
+  </view>
+
+  <view class="login-card" wx:if="{{demo}}">
+    <view class="card-title">演示模式</view>
+    <view class="desc">当前使用内置演示数据，无需服务器、AppID 和密码，即可体验收件箱、搜索、标签、已读与收藏。</view>
+    <button class="btn-primary login-btn" bindtap="enterDemo">进入演示收件箱</button>
+    <view class="link" bindtap="goSettings">连接我的服务器 →</view>
+  </view>
+
+  <view class="login-card" wx:else>
+    <view class="card-title">连接自托管服务</view>
+    <view class="server">{{baseUrl}}</view>
+    <view class="label">访问密码</view>
+    <input
+      class="input"
+      type="text"
+      password
+      placeholder="请输入服务端配置的访问密码"
+      bindinput="onInput"
+      value="{{password}}"
+      confirm-type="done"
+      bindconfirm="login"
+    />
+    <button class="btn-primary login-btn" bindtap="login" loading="{{loading}}" disabled="{{loading}}">进入收件箱</button>
+    <view class="link" bindtap="enterDemo">改用演示模式</view>
+  </view>
+
+  <view class="hint">密码由服务端 ACCESS_PASSWORD 配置 · 可在设置页改服务器地址</view>
+</view>

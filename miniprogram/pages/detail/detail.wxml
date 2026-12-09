@@ -1,0 +1,98 @@
+<view class="page" wx:if="{{item}}">
+  <view class="card">
+    <view class="meta">
+      <view class="msg-source">{{item.source || '未知来源'}}</view>
+      <view class="time">{{timeText}}</view>
+    </view>
+    <view class="title">{{item.title || '(无标题)'}}</view>
+
+    <view class="tags-section">
+      <text class="tag" wx:for="{{item.tags}}" wx:for-item="t" wx:key="*this">
+        {{t}}<text class="tag-del" data-tag="{{t}}" catchtap="removeTag"> ×</text>
+      </text>
+      <view class="tag-add" bindtap="toggleTagInput">+ 标签</view>
+    </view>
+    <view class="tag-input-box" wx:if="{{showTagInput}}">
+      <input class="tag-input" placeholder="输入标签名" value="{{tagInput}}" bindinput="onTagInput" bindconfirm="addTag" />
+      <view class="tag-ok" bindtap="addTag">确定</view>
+    </view>
+  </view>
+
+  <view class="card content-card">
+    <view class="section-title">正文</view>
+    <view class="content">
+      <wemark md="{{item.content || '(无正文)'}}" link="{{false}}" highlight="{{false}}" />
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{item.url}}">
+    <view class="section-title">原文链接</view>
+    <view class="link-row" bindtap="copyUrl">
+      <view class="link-text">{{item.url}}</view>
+      <view class="link-copy">复制</view>
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{item.is_knowledge}}">
+    <view class="section-title">Obsidian 知识库同步</view>
+    <view class="kb-row">
+      <view class="kb-label">Vault</view>
+      <view class="kb-value">{{item.kb_vault || '知识库'}}</view>
+    </view>
+    <view class="kb-row">
+      <view class="kb-label">状态</view>
+      <view class="kb-value kb-{{item.kb_sync_status || 'pending'}}">{{kbStatusText}}</view>
+    </view>
+    <view class="kb-row" wx:if="{{item.kb_file_path}}">
+      <view class="kb-label">文件</view>
+      <view class="kb-value kb-path">{{item.kb_file_path}}</view>
+    </view>
+    <view class="kb-row" wx:if="{{item.kb_sync_error}}">
+      <view class="kb-label">错误</view>
+      <view class="kb-value kb-error">{{item.kb_sync_error}}</view>
+    </view>
+    <button class="kb-action-btn" bindtap="onKbAction" loading="{{syncing}}" disabled="{{syncing}}">{{kbActionText}}</button>
+  </view>
+
+  <!-- 三个等宽按钮：收藏 / 知识库 / 删除 -->
+  <view class="actions">
+    <view class="action" bindtap="toggleStar">
+      <text class="action-icon">{{item.is_starred ? '★' : '☆'}}</text>
+      <text>{{item.is_starred ? '取消收藏' : '收藏'}}</text>
+    </view>
+    <view class="action kb {{item.is_knowledge ? 'on' : ''}}" bindtap="toggleKnowledge">
+      <text class="action-icon">📚</text>
+      <text>{{item.is_knowledge ? '移出知识库' : '入知识库'}}</text>
+    </view>
+    <view class="action danger" bindtap="deleteMessage">
+      <text class="action-icon">🗑</text>
+      <text>删除</text>
+    </view>
+  </view>
+
+  <!-- 常驻浮球：滚动到任何位置都能生成 / 转发 / 撤销分享 -->
+  <view class="fab-wrap">
+    <view class="fab-panel" wx:if="{{fabOpen}}">
+      <view class="fab-panel-title">分享这条消息</view>
+      <view class="fab-item" bindtap="prepareShare" wx:if="{{!shareCode}}">
+        <text>{{sharing ? '生成中…' : '生成分享链接'}}</text>
+      </view>
+      <button class="fab-item fab-item-btn" open-type="share" wx:if="{{shareCode}}">
+        <text>转发给好友</text>
+      </button>
+      <view class="fab-item danger" bindtap="revokeShare" wx:if="{{shareCode}}">
+        <text>撤销分享</text>
+      </view>
+      <view class="fab-status" wx:if="{{shareCode}}">{{shareTtl}} 天有效 · 拿到卡片的人都能查看</view>
+      <view class="fab-item subtle" bindtap="toggleFab"><text>收起</text></view>
+    </view>
+    <view class="fab {{fabOpen ? 'fab-open' : ''}}" bindtap="toggleFab">
+      <text class="fab-icon">{{fabOpen ? '×' : '↗'}}</text>
+    </view>
+  </view>
+</view>
+
+<view class="empty-state" wx:elif="{{!loading}}">
+  <view class="tip">消息不存在或已被删除</view>
+</view>
+<view class="loading-more" wx:if="{{loading}}">加载中…</view>

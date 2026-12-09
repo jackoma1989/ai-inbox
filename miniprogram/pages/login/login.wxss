@@ -1,0 +1,52 @@
+.login-page {
+  min-height: 100vh;
+  padding: 0 48rpx;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(160deg, #4A6CF7 0%, #6C8CFB 45%, #F4F6FA 45%);
+}
+
+.brand {
+  text-align: center;
+  margin-top: 180rpx;
+  margin-bottom: 80rpx;
+  color: #fff;
+}
+.brand-icon {
+  font-size: 110rpx;
+  line-height: 1;
+  margin-bottom: 24rpx;
+}
+.brand-title { font-size: 44rpx; font-weight: 600; }
+.brand-sub { font-size: 26rpx; opacity: 0.85; margin-top: 12rpx; }
+
+.login-card {
+  background: #fff;
+  border-radius: 24rpx;
+  padding: 48rpx 40rpx;
+  box-shadow: 0 10rpx 40rpx rgba(30, 50, 100, 0.12);
+}
+.label { font-size: 28rpx; color: #7A8499; margin-bottom: 16rpx; }
+.input {
+  width: 100%;
+  height: 88rpx;
+  border: 2rpx solid #EDF0F5;
+  border-radius: 14rpx;
+  padding: 0 24rpx;
+  font-size: 30rpx;
+  margin-bottom: 40rpx;
+  background: #FAFBFD;
+}
+.login-btn { width: 100%; }
+
+.hint {
+  text-align: center;
+  font-size: 22rpx;
+  color: #A8B0C0;
+  margin-top: 40rpx;
+}
+
+.card-title { font-size: 34rpx; font-weight: 600; color: #1A2233; margin-bottom: 16rpx; }
+.desc { font-size: 26rpx; color: #7A8499; line-height: 1.7; margin-bottom: 36rpx; }
+.server { font-size: 24rpx; color: #4A6CF7; word-break: break-all; margin-bottom: 28rpx; }
+.link { text-align: center; font-size: 26rpx; color: #4A6CF7; margin-top: 32rpx; }

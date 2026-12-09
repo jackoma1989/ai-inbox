@@ -1,0 +1,104 @@
+.page { padding: 24rpx; padding-bottom: 60rpx; }
+
+.status-card {
+  border-radius: 18rpx;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+  color: #fff;
+  box-shadow: 0 4rpx 18rpx rgba(30,50,100,0.06);
+}
+.status-card.is-demo { background: linear-gradient(135deg, #4A6CF7, #6C8CFB); }
+.status-card.is-remote { background: linear-gradient(135deg, #2E9E7B, #56C2A0); }
+.status-title { font-size: 32rpx; font-weight: 600; }
+.status-desc { font-size: 24rpx; opacity: 0.9; margin-top: 10rpx; line-height: 1.6; }
+
+.card {
+  background: #fff;
+  border-radius: 18rpx;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 4rpx 18rpx rgba(30,50,100,0.05);
+}
+.section-title { font-size: 28rpx; font-weight: 600; color: #1A2233; margin-bottom: 24rpx; }
+.label { font-size: 24rpx; color: #7A8499; margin-bottom: 12rpx; }
+.input {
+  width: 100%;
+  height: 80rpx;
+  border: 2rpx solid #EDF0F5;
+  border-radius: 12rpx;
+  padding: 0 20rpx;
+  font-size: 26rpx;
+  background: #FAFBFD;
+  margin-bottom: 28rpx;
+}
+.connect-btn { margin-top: 8rpx; }
+.note { font-size: 22rpx; color: #A8B0C0; line-height: 1.6; margin-top: 20rpx; }
+
+/* Obsidian Vault：输入框占满剩余宽度，保存按钮固定在右侧 */
+.vault-row { display: flex; align-items: center; gap: 16rpx; }
+.vault-input { flex: 1; margin-bottom: 0; }
+.vault-save {
+  flex-shrink: 0;
+  width: 180rpx;
+  padding: 0;
+  height: 80rpx;
+  line-height: 80rpx;
+  font-size: 28rpx;
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 0;
+  border-bottom: 2rpx solid #F4F6FA;
+}
+.row:last-child { border-bottom: none; }
+.row-title { font-size: 28rpx; color: #1A2233; }
+.row-desc { font-size: 22rpx; color: #A8B0C0; margin-top: 6rpx; }
+.arrow { font-size: 44rpx; color: #C8CFDB; line-height: 1; }
+
+/* 开关行：左侧文案可换行，右侧开关固定 */
+.row-switch { align-items: center; }
+.row-main { flex: 1; padding-right: 24rpx; }
+.row-switch switch { flex-shrink: 0; transform: scale(0.9); transform-origin: right center; }
+
+.tips {
+  background: rgba(74,108,247,0.06);
+  border-radius: 18rpx;
+  padding: 28rpx;
+}
+.tips-title { font-size: 26rpx; font-weight: 600; color: #4A6CF7; margin-bottom: 16rpx; }
+.tips-line { font-size: 23rpx; color: #7A8499; line-height: 1.9; }
+
+/* 部署文档：左侧文件名 + 右侧一键复制链接（小程序内不能打开外链，复制后发给 AI） */
+.tips-doc {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin: 8rpx 0 12rpx;
+  padding: 12rpx 16rpx;
+  background: #fff;
+  border-radius: 12rpx;
+}
+.tips-doc-name {
+  flex: 1;
+  font-size: 24rpx;
+  color: #4A6CF7;
+  word-break: break-all;
+}
+.tips-copy {
+  flex-shrink: 0;
+  width: 160rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  padding: 0;
+  margin: 0;
+  font-size: 24rpx;
+  color: #fff;
+  background: #4A6CF7;
+  border-radius: 10rpx;
+}
+.tips-copy::after { border: none; }

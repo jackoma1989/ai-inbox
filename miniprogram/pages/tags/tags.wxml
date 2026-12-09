@@ -1,0 +1,62 @@
+<view class="page">
+  <!-- 统计概览 -->
+  <view class="stats-row">
+    <view class="stat-box">
+      <view class="stat-num">{{stats.total}}</view>
+      <view class="stat-label">全部</view>
+    </view>
+    <view class="stat-box">
+      <view class="stat-num">{{stats.unread}}</view>
+      <view class="stat-label">未读</view>
+    </view>
+    <view class="stat-box">
+      <view class="stat-num">{{stats.starred}}</view>
+      <view class="stat-label">收藏</view>
+    </view>
+    <view class="stat-box">
+      <view class="stat-num">{{stats.knowledge || 0}}</view>
+      <view class="stat-label">知识库</view>
+    </view>
+    <view class="stat-box">
+      <view class="stat-num">{{sources.length}}</view>
+      <view class="stat-label">来源</view>
+    </view>
+  </view>
+
+  <!-- 来源分布 -->
+  <view class="section" wx:if="{{sources.length}}">
+    <view class="section-title">信息来源</view>
+    <view class="source-item" wx:for="{{sources}}" wx:key="name">
+      <view class="source-name">{{item.name}}</view>
+      <view class="source-count">{{item.count}} 条</view>
+    </view>
+  </view>
+
+  <!-- 标签云 -->
+  <view class="section">
+    <view class="section-title">标签（点击筛选）</view>
+    <view class="tag-cloud">
+      <view class="tag-chip {{selectedTag === t.name ? 'active' : ''}}"
+            wx:for="{{tags}}" wx:for-item="t" wx:key="name"
+            data-tag="{{t.name}}" bindtap="selectTag">
+        {{t.name}} <text class="tag-count">{{t.count}}</text>
+      </view>
+    </view>
+    <view class="empty-state" wx:if="{{!tags.length && !loading}}">
+      <view class="tip">还没有标签</view>
+    </view>
+  </view>
+
+  <!-- 标签筛选结果 -->
+  <view class="section" wx:if="{{selectedTag}}">
+    <view class="section-title">「{{selectedTag}}」下的消息 ({{tagMessages.length}})</view>
+    <view class="result-card" wx:for="{{tagMessages}}" wx:key="id" data-id="{{item.id}}" bindtap="goDetail">
+      <view class="result-top">
+        <view class="msg-source">{{item.source || '未知来源'}}</view>
+        <view class="time">{{item.timeText}}</view>
+      </view>
+      <view class="result-title">{{item.title || '(无标题)'}}</view>
+      <view class="result-excerpt">{{item.excerpt}}</view>
+    </view>
+  </view>
+</view>

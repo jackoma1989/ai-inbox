@@ -1,0 +1,73 @@
+<view class="page">
+  <view class="status-card {{demo ? 'is-demo' : 'is-remote'}}">
+    <view class="status-title">{{demo ? '当前：演示模式' : '当前：已连接自托管服务'}}</view>
+    <view class="status-desc">{{demo ? '数据保存在本机，开箱即可体验全部功能。' : '所有读写都走你自己的 FastAPI + SQLite 服务。'}}</view>
+    <view class="status-desc">当前小程序 AppID：{{appId}}</view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">连接我的服务器</view>
+    <view class="label">服务器地址（HTTPS）</view>
+    <input class="input" placeholder="https://inbox.yourdomain.com" value="{{baseUrl}}" bindinput="onUrlInput" />
+    <view class="label">访问密码（ACCESS_PASSWORD）</view>
+    <input class="input" password placeholder="服务端配置的访问密码" value="{{password}}"
+           bindinput="onPwdInput" bindconfirm="connect" confirm-type="done" />
+    <button class="btn-primary connect-btn" bindtap="connect" loading="{{connecting}}" disabled="{{connecting}}">验证并连接</button>
+    <view class="note">连接成功后，列表、搜索、标签、已读、收藏、删除都会改为读写你的服务器。</view>
+  </view>
+
+  <view class="card" wx:if="{{!demo}}">
+    <view class="section-title">Obsidian 知识库</view>
+    <view class="label">Vault 名称</view>
+    <view class="vault-row">
+      <input class="input vault-input" placeholder="知识库" value="{{obsidianVaultName}}"
+             bindinput="onVaultInput" bindconfirm="saveObsidianVault" confirm-type="done" />
+      <button class="btn-primary vault-save" bindtap="saveObsidianVault"
+              loading="{{vaultSaving}}" disabled="{{vaultSaving}}">保存</button>
+    </view>
+    <view class="note">移入知识库的消息会同步到这个 Vault。名称不能包含路径分隔符或特殊字符，长度需在 1-64 之间。</view>
+  </view>
+
+  <view class="card" wx:if="{{!demo}}">
+    <view class="section-title">数据清理</view>
+    <view class="row row-switch">
+      <view class="row-main">
+        <view class="row-title">自动删除归档超过 {{retentionDays}} 天的消息</view>
+        <view class="row-desc">归档满 {{retentionDays}} 天后将被永久删除，不可恢复。未读、收藏与知识库的消息不受影响。</view>
+      </view>
+      <switch checked="{{autoDelete}}" bindchange="onAutoDeleteChange" disabled="{{settingsLoading}}" color="#4A6CF7" />
+    </view>
+    <view class="note" wx:if="{{!settingsReady && !settingsLoading}}">未能从服务器读取当前设置，请检查连接后重新进入本页。</view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">模式与数据</view>
+    <view class="row" bindtap="useDemo">
+      <view>
+        <view class="row-title">切回演示模式</view>
+        <view class="row-desc">清除本机登录状态，不影响服务器数据</view>
+      </view>
+      <view class="arrow">›</view>
+    </view>
+    <view class="row" bindtap="resetDemo">
+      <view>
+        <view class="row-title">重置演示数据</view>
+        <view class="row-desc">恢复初始的 8 条示例消息</view>
+      </view>
+      <view class="arrow">›</view>
+    </view>
+  </view>
+
+  <view class="tips">
+    <view class="tips-title">部署提醒</view>
+    <view class="tips-line">1. 完整部署文档（含最新功能，可直接交给 AI 帮你部署）</view>
+    <view class="tips-doc">
+      <text class="tips-doc-name">AI_DEPLOY_GUIDE.md</text>
+      <button class="tips-copy" bindtap="copyDeployDoc">复制链接</button>
+    </view>
+    <view class="tips-line">2. 后端 Docker 一键启动，配置见 server/.env.example；小程序只接受 HTTPS，不能用自签证书</view>
+    <view class="tips-line">3. 在微信公众平台把域名加入 request 合法域名</view>
+    <view class="tips-line">4. Agent 推送：带 X-API-Key 调 POST /api/inbox，可直接指定未读 / 归档 / 收藏 / 知识库</view>
+    <view class="tips-line">5. 可选：归档自动清理、Obsidian 知识库同步，见文档第 7 节</view>
+  </view>
+</view>
