@@ -63,7 +63,7 @@
     <view class="tips-line">1. 完整部署文档（含最新功能，可直接交给 AI 帮你部署）</view>
     <view class="tips-doc">
       <text class="tips-doc-name">AI_DEPLOY_GUIDE.md</text>
-      <button class="tips-copy" bindtap="copyDeployDoc">复制链接</button>
+      <button class="tips-copy" bindtap="copyDeployDoc">复制给 AI</button>
     </view>
     <view class="tips-line">2. 后端 Docker 一键启动，配置见 server/.env.example；小程序只接受 HTTPS，不能用自签证书</view>
     <view class="tips-line">3. 在微信公众平台把域名加入 request 合法域名</view>

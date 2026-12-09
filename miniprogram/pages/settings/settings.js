@@ -39,8 +39,10 @@ Page({
     vaultSaving: false,
     settingsReady: false,
     settingsLoading: false,
-    // 部署文档（GitHub raw 链接，复制后直接发给 AI 即可按文档部署）
-    deployDocUrl: 'https://raw.githubusercontent.com/jackoma1989/ai-inbox/main/AI_DEPLOY_GUIDE.md',
+    // 复制给 AI 的现成指令（微信里无法直接打开外链，复制后粘贴给 AI 即可按文档部署）
+    deployPrompt:
+      '请阅读 https://github.com/jackoma1989/ai-inbox/blob/main/AI_DEPLOY_GUIDE.md ，' +
+      '按照其中的步骤把「AI 收件箱」部署到我的服务器，并完成全部验收。',
   },
 
   onShow() {
@@ -187,10 +189,10 @@ Page({
     }
   },
 
-  // 复制部署文档链接：微信里无法直接打开外链，复制后粘贴给 AI 即可
+  // 复制部署指令：微信里无法直接打开外链，复制后粘贴给 AI 即可
   copyDeployDoc() {
     wx.setClipboardData({
-      data: this.data.deployDocUrl,
+      data: this.data.deployPrompt,
       fail: () => wx.showToast({ title: '复制失败，请手动输入链接', icon: 'none' }),
     })
   },

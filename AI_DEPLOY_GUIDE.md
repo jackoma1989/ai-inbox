@@ -9,7 +9,8 @@ updated: 2026-12-09
 
 > **适用版本**：后端 `1.2.0` ｜ 小程序 `1.2.1` ｜ 文档版本 `1.2.1` ｜ 更新日期 `2026-12-09`
 > **源码仓库**：<https://github.com/jackoma1989/ai-inbox>
-> **本文档链接（可直接发给 AI）**：<https://raw.githubusercontent.com/jackoma1989/ai-inbox/main/AI_DEPLOY_GUIDE.md>
+> **本文档链接（发给 AI 用这个）**：<https://github.com/jackoma1989/ai-inbox/blob/main/AI_DEPLOY_GUIDE.md>
+> 备用 raw 链接（部分网络下 `raw.githubusercontent.com` 不可达）：<https://raw.githubusercontent.com/jackoma1989/ai-inbox/main/AI_DEPLOY_GUIDE.md>
 
 这是一份**既能给人读、也能直接交给 AI 执行**的部署说明。把整份文档（或上面的链接）发给 Claude / Codex / Gemini 等 AI 助手，再附上你的服务器信息，它就能按步骤把服务部署起来并完成自检。
 
