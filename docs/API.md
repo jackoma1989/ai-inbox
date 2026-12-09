@@ -1,5 +1,7 @@
 # API 文档
 
+> 部署与联调步骤见仓库根目录的 [`AI_DEPLOY_GUIDE.md`](../AI_DEPLOY_GUIDE.md)；本文档是接口契约与推送示例。
+
 - **Base URL**：`https://inbox.yourdomain.com`（你的服务器域名）
 - **Agent 推送接口**：请求头带 `X-API-Key: <你的密钥>`
 - **小程序读取接口**：请求头带 `Authorization: Bearer <token>`
