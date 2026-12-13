@@ -57,6 +57,12 @@ class Settings:
     # Obsidian Vault 名称的默认值（可在小程序设置页覆盖，持久化在 settings 表）
     DEFAULT_OBSIDIAN_VAULT: str = os.getenv("DEFAULT_OBSIDIAN_VAULT", "知识库").strip() or "知识库"
 
+    # --- Bark iOS 系统提醒（可选）-------------------------------------------
+    # 消息入库成功后异步推一条 Bark 通知：只有「来源 · 新消息」，不含标题与正文。
+    BARK_PUSH_URL: str = os.getenv("BARK_PUSH_URL", "https://bark.50783352.xyz/push").strip()
+    # Bark 设备密钥；留空 = 不发提醒。**任何日志都不得打印该值。**
+    BARK_DEVICE_KEY: str = os.getenv("BARK_DEVICE_KEY", "").strip()
+
 
 settings = Settings()
 

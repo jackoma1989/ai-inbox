@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import bark_notify
 from . import cleanup
 from . import database as db
 from . import kb_webhook
@@ -162,6 +163,9 @@ def push_message(
     # 事务提交后再触发同步：后台任务必须读到已落库的行
     if msg.is_knowledge and data is not None:
         background_tasks.add_task(kb_webhook.trigger_kb_sync, data, vault_name)
+    # 入库成功后再发 Bark 提醒：守护线程异步推送，不阻塞响应。
+    # 写库失败时异常直接抛出，根本走不到这一行 —— 失败绝不发提醒。
+    bark_notify.notify_new_message(msg.source, msg.extra)
     return {"id": msg_id, "message": "created"}
 
 
@@ -187,6 +191,8 @@ def push_batch(
                 kb_tasks.append((get_message_or_404(conn, msg_id), vault_name))
     for data, vault_name in kb_tasks:
         background_tasks.add_task(kb_webhook.trigger_kb_sync, data, vault_name)
+    # 批量：一次请求最多发一条「N 条新消息」，不逐条轰炸（同样只在事务提交后发）
+    bark_notify.notify_batch([(m.source, m.extra) for m in batch.messages])
     return {"ids": ids, "count": len(ids), "message": "created"}
 
 
