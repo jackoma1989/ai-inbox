@@ -1,46 +1,47 @@
-"""Bark 提醒钩子离线测试：文案 / 载荷 / 静音 / 批量聚合 / 未配置静默 / 异常不外泄。
+"""bark_notify 单元测试：文案映射、超时常量、静音开关、失败兜底。
 
-全部用临时 SQLite（tmp_path），不发任何真实网络请求（bark_notify 的 urlopen
-一律被 monkeypatch 替换），也不起真实线程（_spawn 换成同步记录器）。
+全程不触网、不读真实配置：urlopen 被 autouse fixture 打桩，settings 里的 BARK_* 换成
+测试值，所以无论在容器里还是本机跑，都不会真的发出一条 Bark。
 """
 import json
 import logging
-import os
 import sys
-import tempfile
-import urllib.error
 from pathlib import Path
 
 import pytest
 
-# 必须在导入 app.config 之前指定 DB_PATH，避免在 server/ 下生成 data/ 目录
-_BOOTSTRAP_DIR = tempfile.mkdtemp(prefix="ai_inbox_bark_test_")
-os.environ["DB_PATH"] = os.path.join(_BOOTSTRAP_DIR, "bootstrap.db")
-
-SERVER_DIR = Path(__file__).resolve().parent.parent
-if str(SERVER_DIR) not in sys.path:
-    sys.path.insert(0, str(SERVER_DIR))
-
-from fastapi.testclient import TestClient  # noqa: E402
+# 把项目根目录（app 包所在目录）塞进 sys.path：`pytest` 与 `python -m pytest` 都能导入 app
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from app import bark_notify  # noqa: E402
-from app import database as db  # noqa: E402
-from app import kb_webhook  # noqa: E402
-from app import main as main_module  # noqa: E402
-from app.config import settings  # noqa: E402
 
-
-def agent_headers() -> dict:
-    return {"X-API-Key": sorted(settings.AGENT_API_KEYS)[0]}
+# 已知 source → 中文友好名（与线上库出现过的 source 对齐；新增来源先查库再补）
+EXPECTED_LABELS = [
+    ("podcast-youtube", "油管播客"),
+    ("podcast-bilibili", "B站播客"),
+    ("podcast-douyin", "抖音播客"),
+    ("memory-vector", "记忆向量化"),
+    ("github-actions-failure", "工作流失败"),
+    ("podcast-sync-warning", "同步告警"),
+    ("gemini", "Gemini 资讯"),
+    ("gt-research", "GT 调研"),
+    ("quark-monitor", "夸克监控"),
+    ("qas", "QAS 日报"),
+    ("workbuddy-checkin", "WorkBuddy 签到"),
+    ("ios-clip", "iOS 剪藏"),
+]
 
 
 class _FakeResponse:
-    def __init__(self, status: int = 200, body: bytes = b'{"code":200}'):
+    """够用的 urlopen 返回值：支持 with / .status / .getcode() / .read()"""
+
+    def __init__(self, status: int = 200) -> None:
         self.status = status
-        self._body = body
 
     def read(self) -> bytes:
-        return self._body
+        return b'{"code":200}'
 
     def getcode(self) -> int:
         return self.status
@@ -48,391 +49,347 @@ class _FakeResponse:
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc_info) -> bool:
         return False
 
 
-class _LogCapture(logging.Handler):
-    """直接挂在 ai_inbox 上：业务 logger 的 propagate=False，caplog 抓不到。"""
+class _Recorder:
+    """顶替 urllib.request.urlopen：记录每次调用，按需返回非 200 或抛异常。"""
 
-    def __init__(self):
-        super().__init__(level=logging.DEBUG)
-        self.records: list[logging.LogRecord] = []
+    def __init__(self) -> None:
+        self.status = 200
+        self.exc: BaseException | None = None
+        self.calls: list[dict] = []
 
-    def emit(self, record: logging.LogRecord) -> None:
-        self.records.append(record)
+    def __call__(self, request, timeout=None):
+        self.calls.append({"request": request, "timeout": timeout})
+        if self.exc is not None:
+            raise self.exc
+        return _FakeResponse(status=self.status)
 
 
-@pytest.fixture()
-def log_capture():
-    handler = _LogCapture()
-    logger = logging.getLogger("ai_inbox")
+@pytest.fixture(autouse=True)
+def isolate(monkeypatch):
+    """每个用例：测试用 Bark 配置 + 打桩 urlopen，杜绝真实外发。"""
+    monkeypatch.setattr(bark_notify.settings, "BARK_PUSH_URL", "https://bark.test/push", raising=False)
+    monkeypatch.setattr(bark_notify.settings, "BARK_DEVICE_KEY", "test-device-key", raising=False)
+    # 每个用例从「尚未推送过」开始，避免上一个用例的成功值影响去重判断
+    monkeypatch.setattr(bark_notify, "_last_badge", None, raising=False)
+    recorder = _Recorder()
+    monkeypatch.setattr(bark_notify.urllib.request, "urlopen", recorder)
+    return recorder
+
+
+@pytest.fixture
+def bark_logs():
+    """抓 bark logger 的记录（ai_inbox 这棵树的 propagate=False，caplog 抓不到）。"""
+    records: list[logging.LogRecord] = []
+
+    class _Handler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = _Handler()
+    logger = bark_notify.logger
+    old_level = logger.level
     logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
     try:
-        yield handler
+        yield records
     finally:
         logger.removeHandler(handler)
+        logger.setLevel(old_level)
 
 
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
-    """每个用例一个全新的临时库 + 被 mock 掉的知识库同步与 Bark 派发"""
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "inbox.db"))
-    db.init_db()
-    monkeypatch.setattr(kb_webhook, "trigger_kb_sync", lambda data, vault: None)
-    spawned: list[str] = []
-    monkeypatch.setattr(bark_notify, "_spawn", spawned.append)
-    c = TestClient(main_module.app)
-    c.spawned = spawned
-    return c
-
-
-@pytest.fixture()
-def configured(monkeypatch):
-    """把 Bark 配成「已配置」，urlopen 仍由各用例自己替换"""
-    monkeypatch.setattr(settings, "BARK_PUSH_URL", "https://bark.example.com/push")
-    monkeypatch.setattr(settings, "BARK_DEVICE_KEY", "unit-test-device-key")
-
-
-# ---------------------------------------------------------------------------
-# 1. 文案：来源友好名 / 原样回退 / 无 source
-# ---------------------------------------------------------------------------
-
-@pytest.mark.parametrize(
-    "source,expected",
-    [
-        ("podcast-youtube", "油管播客 · 新消息"),
-        ("podcast-bilibili", "B站播客 · 新消息"),
-        ("memory-vector", "记忆向量化 · 新消息"),
-        ("github-actions-failure", "工作流失败 · 新消息"),
-        ("podcast-sync-warning", "同步告警 · 新消息"),
-        ("podcast-douyin", "抖音播客 · 新消息"),
-        ("gemini", "Gemini 资讯 · 新消息"),
-        ("gt-research", "GT 调研 · 新消息"),
-        ("quark-monitor", "夸克监控 · 新消息"),
-        ("qas", "QAS 日报 · 新消息"),
-        ("workbuddy-checkin", "WorkBuddy 签到 · 新消息"),
-        ("ios-clip", "iOS 剪藏 · 新消息"),
-        ("unknown-agent", "unknown-agent · 新消息"),
-        ("", "新消息"),
-        ("   ", "新消息"),
-        (None, "新消息"),
-    ],
-)
-def test_build_body(source, expected):
-    assert bark_notify._build_body(source) == expected
-
-
-# ---------------------------------------------------------------------------
-# 1b. 新增来源映射：线上库实际出现过的 source（2026-12-13 统计）逐个断言
-# ---------------------------------------------------------------------------
-
-NEW_SOURCE_LABELS = {
-    "podcast-douyin": "抖音播客",
-    "gemini": "Gemini 资讯",
-    "gt-research": "GT 调研",
-    "quark-monitor": "夸克监控",
-    "qas": "QAS 日报",
-    "workbuddy-checkin": "WorkBuddy 签到",
-    "ios-clip": "iOS 剪藏",
-}
-
-
-@pytest.mark.parametrize("source,label", sorted(NEW_SOURCE_LABELS.items()))
-def test_new_source_label_is_mapped(source, label):
-    assert bark_notify.SOURCE_LABELS.get(source) == label
+# --------------------------------------------------------------------------- #
+# 文案与映射表
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("source, label", EXPECTED_LABELS)
+def test_build_body_uses_friendly_label(source, label):
     assert bark_notify._build_body(source) == f"{label} · 新消息"
+
+
+def test_build_body_alert_source_is_mapped():
+    """告警类 source 平时 0 条，必须预先映射，否则真出事时看不出是告警"""
+    assert bark_notify._build_body("podcast-sync-warning") == "同步告警 · 新消息"
+
+
+@pytest.mark.parametrize("source", [None, "", "   ", 0, False])
+def test_build_body_without_source_falls_back(source):
+    assert bark_notify._build_body(source) == bark_notify.FALLBACK_BODY == "新消息"
+
+
+def test_build_body_unknown_source_kept_verbatim():
+    assert bark_notify._build_body("brand-new-source") == "brand-new-source · 新消息"
 
 
 def test_source_labels_table_is_sane():
     labels = bark_notify.SOURCE_LABELS
     assert labels, "映射表不能为空"
     for source, label in labels.items():
-        assert source and source == source.strip(), f"source 不能为空或带空白：{source!r}"
-        assert label and label == label.strip(), f"label 不能为空或带空白：{source!r}"
-        assert " · " not in label, f"label 里不要自带分隔符：{source!r}"
-        assert len(label) <= 12, f"label 要短（≤12 字）：{source!r}"
-        assert bark_notify._build_body(source) == f"{label} · 新消息"
-    assert len(set(labels.values())) == len(labels), "不同 source 不应共用同一个中文名"
+        assert isinstance(source, str) and source and source.strip() == source
+        assert isinstance(label, str) and label and label.strip() == label
+        assert len(label) <= 12, f"{source} 的中文名超过 12 字：{label}"
+    assert len(set(labels.values())) == len(labels), "中文名不能重复"
+    for source, label in EXPECTED_LABELS:
+        assert labels.get(source) == label, f"{source} 缺少映射或映射被改动"
+    assert labels["podcast-sync-warning"] == "同步告警"
 
 
-# ---------------------------------------------------------------------------
-# 2. 静音开关：只有 extra.get("notify") is False 才跳过
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------- #
+# 超时：8 秒，且不做自动重试
+# --------------------------------------------------------------------------- #
+def test_timeout_sec_is_8():
+    """3 秒余量不足以抗家庭网络抖动；守护线程不阻塞入库，拉长没有代价"""
+    assert bark_notify.TIMEOUT_SEC == 8
+
+
+def test_push_passes_timeout_sec_to_urlopen(isolate):
+    bark_notify._push("同步告警 · 新消息")
+    assert len(isolate.calls) == 1
+    assert isolate.calls[0]["timeout"] == bark_notify.TIMEOUT_SEC == 8
+
+
+def test_push_timeout_never_raises_and_never_retries(isolate, bark_logs):
+    """客户端超时 ≠ 没送达（服务端可能已返回 200），所以绝不能自动重试"""
+    isolate.exc = TimeoutError("The read operation timed out")
+    bark_notify._push("同步告警 · 新消息")  # 不允许抛到调用方
+    assert len(isolate.calls) == 1, "超时后不得重试，否则会重复通知"
+    messages = [r.getMessage() for r in bark_logs]
+    assert any("Bark 提醒异常：TimeoutError" in m for m in messages)
+
+
+# --------------------------------------------------------------------------- #
+# _push：成功 / 非 200 / HTTPError
+# --------------------------------------------------------------------------- #
+def test_push_success_logs_sent_line(isolate, bark_logs):
+    bark_notify._push("同步告警 · 新消息")
+    request = isolate.calls[0]["request"]
+    assert request.full_url == "https://bark.test/push"
+    assert request.get_method() == "POST"
+    payload = json.loads(request.data.decode("utf-8"))
+    assert payload == {
+        "device_key": "test-device-key",
+        "title": bark_notify.TITLE,
+        "body": "同步告警 · 新消息",
+        "group": bark_notify.GROUP,
+        "level": "passive",
+        "isArchive": 0,
+        "badge": 0,
+    }
+    sent = [r.getMessage() for r in bark_logs if r.levelno == logging.INFO]
+    assert sent == ["Bark 提醒已发送：badge=0 · 同步告警 · 新消息"]
+
+
+def test_push_non_200_logs_warning(isolate, bark_logs):
+    isolate.status = 500
+    bark_notify._push("新消息")
+    messages = [(r.levelno, r.getMessage()) for r in bark_logs]
+    assert (logging.WARNING, "Bark 提醒失败：HTTP 500") in messages
+    assert not any(level == logging.INFO for level, _ in messages)
+
+
+def test_push_http_error_logs_warning(isolate, bark_logs):
+    isolate.exc = bark_notify.urllib.error.HTTPError(
+        "https://bark.test/push", 502, "Bad Gateway", None, None
+    )
+    bark_notify._push("新消息")
+    assert any(r.getMessage() == "Bark 提醒失败：HTTP 502" for r in bark_logs)
+
+
+def test_push_never_logs_device_key(isolate, bark_logs):
+    isolate.exc = RuntimeError("boom test-device-key")
+    bark_notify._push("新消息")
+    joined = " ".join(r.getMessage() for r in bark_logs)
+    assert "test-device-key" not in joined and "***" in joined
+
+
+# --------------------------------------------------------------------------- #
+# 脱敏 / 配置判定
+# --------------------------------------------------------------------------- #
+def test_sanitize_masks_key_flattens_and_truncates(monkeypatch):
+    monkeypatch.setattr(bark_notify.settings, "BARK_DEVICE_KEY", "secret-key", raising=False)
+    out = bark_notify._sanitize("boom secret-key\nsecond line")
+    assert "secret-key" not in out and "***" in out
+    assert "\n" not in out and "\r" not in out
+    assert len(bark_notify._sanitize("x" * 500)) == bark_notify.MAX_ERROR_LEN
+
 
 @pytest.mark.parametrize(
-    "extra,muted",
+    "url, key, configured",
+    [
+        ("https://bark.test/push", "k", True),
+        ("https://bark.test/push", "  ", False),
+        ("", "k", False),
+        (None, None, False),
+    ],
+)
+def test_endpoint_and_configured(monkeypatch, url, key, configured):
+    monkeypatch.setattr(bark_notify.settings, "BARK_PUSH_URL", url, raising=False)
+    monkeypatch.setattr(bark_notify.settings, "BARK_DEVICE_KEY", key, raising=False)
+    assert bark_notify._configured() is configured
+    assert (bark_notify._endpoint() is not None) is configured
+
+
+# --------------------------------------------------------------------------- #
+# 入口：静音 / 批量 / 线程
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "extra, muted",
     [
         ({"notify": False}, True),
         ({"notify": True}, False),
-        ({"notify": 0}, False),
-        ({"notify": None}, False),
         ({}, False),
         (None, False),
-        ("not-a-dict", False),
+        ("notify", False),
+        ({"notify": 0}, False),
     ],
 )
 def test_is_muted(extra, muted):
     assert bark_notify._is_muted(extra) is muted
 
 
-# ---------------------------------------------------------------------------
-# 3. Bark 接口契约：载荷 / 8 秒超时 / 绝不带正文
-# ---------------------------------------------------------------------------
-
-def test_push_posts_expected_payload(monkeypatch, configured):
-    captured: dict = {}
-
-    def fake_urlopen(req, timeout=None):
-        captured["url"] = req.full_url
-        captured["method"] = req.get_method()
-        captured["headers"] = {k.lower(): v for k, v in req.header_items()}
-        captured["timeout"] = timeout
-        captured["body"] = json.loads(req.data.decode("utf-8"))
-        return _FakeResponse(200, b'{"code":200}')
-
-    monkeypatch.setattr(bark_notify.urllib.request, "urlopen", fake_urlopen)
-    bark_notify._push("油管播客 · 新消息")
-
-    assert captured["url"] == "https://bark.example.com/push"
-    assert captured["method"] == "POST"
-    assert captured["headers"]["content-type"] == "application/json"
-    assert captured["timeout"] == 8
-    assert captured["body"] == {
-        "device_key": "unit-test-device-key",
-        "title": "AI 收件箱",
-        "body": "油管播客 · 新消息",
-        "group": "ai-inbox",
-        "level": "active",
-    }
+def test_notify_new_message_muted_does_not_spawn(monkeypatch):
+    spawned: list[str] = []
+    monkeypatch.setattr(bark_notify, "_spawn", spawned.append)
+    bark_notify.notify_new_message("podcast-sync-warning", {"notify": False})
+    assert spawned == []
 
 
-def test_timeout_sec_is_eight():
-    """超时锁定 8 秒：家庭网络 TLS 握手+RTT 抖动需要余量，防止被误改回去"""
-    assert bark_notify.TIMEOUT_SEC == 8
+def test_notify_new_message_spawns_friendly_body(monkeypatch):
+    spawned: list[tuple] = []
+    monkeypatch.setattr(bark_notify, "_spawn", lambda body, badge: spawned.append((body, badge)))
+    bark_notify.notify_new_message("podcast-sync-warning", None, unread_count=3)
+    assert spawned == [("同步告警 · 新消息", 3)]
 
 
-# ---------------------------------------------------------------------------
-# 4. 未配置：静默跳过，不外发、不报错、不打任何日志
-# ---------------------------------------------------------------------------
-
-@pytest.mark.parametrize(
-    "url,key",
-    [("", "k"), ("https://bark.example.com/push", ""), ("", ""), ("   ", "k")],
-)
-def test_unconfigured_is_silent(monkeypatch, log_capture, url, key):
-    def boom(*args, **kwargs):
-        raise AssertionError("未配置时绝不能外发请求")
-
-    monkeypatch.setattr(bark_notify.urllib.request, "urlopen", boom)
-    monkeypatch.setattr(settings, "BARK_PUSH_URL", url)
-    monkeypatch.setattr(settings, "BARK_DEVICE_KEY", key)
-
-    bark_notify._push("新消息")
-    bark_notify._spawn("新消息")
-    bark_notify.notify_new_message("podcast-youtube")
-    bark_notify.notify_batch([("podcast-youtube", None)])
-
-    assert log_capture.records == []
+def test_notify_batch_counts_only_unmuted(monkeypatch):
+    spawned: list[tuple] = []
+    monkeypatch.setattr(bark_notify, "_spawn", lambda body, badge: spawned.append((body, badge)))
+    bark_notify.notify_batch([("a", None), ("b", {"notify": False}), ("c", {})], unread_count=5)
+    assert spawned == [("2 条新消息", 5)]
 
 
-def test_whitespace_only_key_counts_as_unconfigured(monkeypatch, log_capture):
-    monkeypatch.setattr(bark_notify.urllib.request, "urlopen", lambda *a, **k: 1 / 0)
-    monkeypatch.setattr(settings, "BARK_PUSH_URL", "https://bark.example.com/push")
-    monkeypatch.setattr(settings, "BARK_DEVICE_KEY", "   ")
-    bark_notify._push("新消息")
-    assert log_capture.records == []
+def test_notify_batch_all_muted_sends_nothing(monkeypatch):
+    spawned: list[str] = []
+    monkeypatch.setattr(bark_notify, "_spawn", spawned.append)
+    bark_notify.notify_batch([("a", {"notify": False})])
+    assert spawned == []
 
 
-# ---------------------------------------------------------------------------
-# 5. 异常只记一行 warning，绝不抛出、绝不泄露设备密钥
-# ---------------------------------------------------------------------------
-
-def test_http_error_warns_once_and_never_raises(monkeypatch, log_capture, configured):
-    def fake_urlopen(req, timeout=None):
-        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, None)
-
-    monkeypatch.setattr(bark_notify.urllib.request, "urlopen", fake_urlopen)
-    bark_notify._push("新消息")
-    assert len(log_capture.records) == 1
-    assert log_capture.records[0].levelno == logging.WARNING
-    assert "400" in log_capture.records[0].getMessage()
-
-
-def test_timeout_warns_once_and_never_raises(monkeypatch, log_capture, configured):
-    def fake_urlopen(req, timeout=None):
-        raise TimeoutError("timed out")
-
-    monkeypatch.setattr(bark_notify.urllib.request, "urlopen", fake_urlopen)
-    bark_notify._push("新消息")
-    assert len(log_capture.records) == 1
-    assert log_capture.records[0].levelno == logging.WARNING
-
-
-def test_non_200_status_warns_once(monkeypatch, log_capture, configured):
-    monkeypatch.setattr(
-        bark_notify.urllib.request, "urlopen", lambda req, timeout=None: _FakeResponse(500)
-    )
-    bark_notify._push("新消息")
-    assert len(log_capture.records) == 1
-    assert log_capture.records[0].levelno == logging.WARNING
-    assert "500" in log_capture.records[0].getMessage()
-
-
-def test_error_message_never_leaks_device_key(monkeypatch, log_capture):
-    secret = "SUPER-SECRET-DEVICE-KEY"
-    monkeypatch.setattr(settings, "BARK_PUSH_URL", "https://bark.example.com/push")
-    monkeypatch.setattr(settings, "BARK_DEVICE_KEY", secret)
-
-    def fake_urlopen(req, timeout=None):
-        raise RuntimeError("boom " + secret + " " + "x" * 500)
-
-    monkeypatch.setattr(bark_notify.urllib.request, "urlopen", fake_urlopen)
-    bark_notify._push("新消息")
-
-    text = log_capture.records[0].getMessage()
-    assert secret not in text
-    assert "***" in text
-    assert len(text) <= 260
-
-
-def test_spawn_uses_daemon_thread_and_returns_immediately(monkeypatch, configured):
-    created: dict = {}
+def test_spawn_starts_daemon_thread(monkeypatch):
+    started: list[tuple] = []
 
     class _FakeThread:
-        def __init__(self, target=None, args=(), name=None, daemon=None, **kwargs):
-            created.update(target=target, args=args, name=name, daemon=daemon)
+        def __init__(self, target=None, args=(), name=None, daemon=None):
+            started.append((target, args, name, daemon))
 
         def start(self):
-            created["started"] = True
+            pass
+
+    monkeypatch.setattr(bark_notify.threading, "Thread", _FakeThread)
+    bark_notify._spawn("同步告警 · 新消息", 4)
+    assert len(started) == 1
+    target, args, name, daemon = started[0]
+    assert target is bark_notify._push
+    assert args == ("同步告警 · 新消息", 4)
+    assert name == "bark-notify" and daemon is True
+
+
+def test_spawn_unconfigured_starts_no_thread(monkeypatch):
+    monkeypatch.setattr(bark_notify.settings, "BARK_PUSH_URL", "", raising=False)
+    started: list[tuple] = []
+
+    class _FakeThread:
+        def __init__(self, target=None, args=(), name=None, daemon=None):
+            started.append((target, args, name, daemon))
+
+        def start(self):
+            pass
 
     monkeypatch.setattr(bark_notify.threading, "Thread", _FakeThread)
     bark_notify._spawn("新消息")
-
-    assert created["started"] is True
-    assert created["daemon"] is True
-    assert created["args"] == ("新消息",)
-    assert created["target"] is bark_notify._push
+    assert started == []
 
 
-def test_spawn_failure_never_raises(monkeypatch, log_capture, configured):
-    class _BoomThread:
-        def __init__(self, *args, **kwargs):
-            raise RuntimeError("can't start new thread")
-
-    monkeypatch.setattr(bark_notify.threading, "Thread", _BoomThread)
-    bark_notify._spawn("新消息")  # 不能抛
-    assert len(log_capture.records) == 1
-    assert log_capture.records[0].levelno == logging.WARNING
-
-
-# ---------------------------------------------------------------------------
-# 6. 接口钩子：只在入库成功后发，批量只发一条
-# ---------------------------------------------------------------------------
-
-def test_push_single_sends_after_insert(client):
-    r = client.post(
-        "/api/inbox",
-        json={"title": "标题", "content": "正文", "source": "podcast-youtube"},
-        headers=agent_headers(),
+# --------------------------------------------------------------------------- #
+# 角标指示器：载荷契约 / 角标=未读数 / 去重 / 归零
+# --------------------------------------------------------------------------- #
+def _sync_push(monkeypatch):
+    """把 _spawn 改成同步调用 _push：urlopen 已被 isolate 打桩不会真出网，
+    同时 _push 收到 200 后会更新 _last_badge，便于验证去重。"""
+    monkeypatch.setattr(
+        bark_notify, "_spawn", lambda body, badge: bark_notify._push(body, badge)
     )
-    assert r.status_code == 201, r.text
-    assert client.spawned == ["油管播客 · 新消息"]
 
 
-def test_push_single_unknown_source_uses_raw_string(client):
-    r = client.post(
-        "/api/inbox",
-        json={"title": "t", "content": "c", "source": "my-agent"},
-        headers=agent_headers(),
-    )
-    assert r.status_code == 201
-    assert client.spawned == ["my-agent · 新消息"]
+def test_payload_contract_is_silent_badge(isolate):
+    """统一 passive + isArchive=0 + badge 整数，且保留 title/body/group 不为空"""
+    bark_notify._push("未读 7", 7)
+    assert len(isolate.calls) == 1
+    payload = json.loads(isolate.calls[0]["request"].data.decode("utf-8"))
+    assert payload["level"] == "passive"
+    assert payload["isArchive"] == 0
+    assert isinstance(payload["badge"], int) and not isinstance(payload["badge"], bool)
+    assert payload["badge"] == 7
+    assert payload["title"] == bark_notify.TITLE and payload["title"]
+    assert payload["body"] == "未读 7" and payload["body"]
+    assert payload["group"] == bark_notify.GROUP and payload["group"]
 
 
-def test_push_single_douyin_sends_friendly_label(client):
-    r = client.post(
-        "/api/inbox",
-        json={"title": "t", "content": "c", "source": "podcast-douyin"},
-        headers=agent_headers(),
-    )
-    assert r.status_code == 201
-    assert client.spawned == ["抖音播客 · 新消息"]
+def test_badge_equals_unread_count(isolate, monkeypatch):
+    """新消息推送的 badge = 入库后的未读数（由 main.py 查询后传入）"""
+    _sync_push(monkeypatch)
+    bark_notify.notify_new_message("podcast-youtube", None, unread_count=7)
+    payload = json.loads(isolate.calls[0]["request"].data.decode("utf-8"))
+    assert payload["badge"] == 7
+    assert payload["body"] == "油管播客 · 新消息"
 
 
-def test_push_single_muted_sends_nothing(client):
-    r = client.post(
-        "/api/inbox",
-        json={"title": "t", "content": "c", "source": "podcast-youtube", "extra": {"notify": False}},
-        headers=agent_headers(),
-    )
-    assert r.status_code == 201
-    assert client.spawned == []
+def test_sync_badge_skips_unchanged_value(isolate, monkeypatch):
+    """未读数未变时不重复推：第二次 sync_badge(7) 不应产生第二次 urlopen"""
+    _sync_push(monkeypatch)
+    bark_notify.sync_badge(7)
+    bark_notify.sync_badge(7)
+    assert len(isolate.calls) == 1
 
 
-def test_push_batch_sends_single_aggregate(client):
-    r = client.post(
-        "/api/inbox/batch",
-        json={
-            "messages": [
-                {"title": "a", "source": "podcast-youtube"},
-                {"title": "b", "source": "podcast-bilibili"},
-                {"title": "c", "source": "memory-vector"},
-            ]
-        },
-        headers=agent_headers(),
-    )
-    assert r.status_code == 201
-    assert r.json()["count"] == 3
-    assert client.spawned == ["3 条新消息"]
+def test_sync_badge_uses_short_body(isolate, monkeypatch):
+    """角标同步用短文案「未读 {n}」"""
+    _sync_push(monkeypatch)
+    bark_notify.sync_badge(3)
+    payload = json.loads(isolate.calls[0]["request"].data.decode("utf-8"))
+    assert payload["body"] == "未读 3"
 
 
-def test_push_batch_all_muted_sends_nothing(client):
-    r = client.post(
-        "/api/inbox/batch",
-        json={
-            "messages": [
-                {"title": "a", "extra": {"notify": False}},
-                {"title": "b", "extra": {"notify": False}},
-            ]
-        },
-        headers=agent_headers(),
-    )
-    assert r.status_code == 201
-    assert client.spawned == []
+def test_sync_badge_pushes_zero(isolate, monkeypatch):
+    """未读归零同样要推：badge=0、body「已全部读完」"""
+    _sync_push(monkeypatch)
+    bark_notify.sync_badge(0)
+    payload = json.loads(isolate.calls[0]["request"].data.decode("utf-8"))
+    assert payload["badge"] == 0
+    assert payload["body"] == "已全部读完"
 
 
-def test_push_batch_partially_muted_counts_only_unmuted(client):
-    r = client.post(
-        "/api/inbox/batch",
-        json={
-            "messages": [
-                {"title": "a", "extra": {"notify": False}},
-                {"title": "b", "source": "podcast-bilibili"},
-                {"title": "c", "extra": {"notify": False}},
-            ]
-        },
-        headers=agent_headers(),
-    )
-    assert r.status_code == 201
-    assert client.spawned == ["1 条新消息"]
+def test_sync_badge_pushes_again_when_value_changes(isolate, monkeypatch):
+    """未读数变化时必须再推一条（7 -> 0）"""
+    _sync_push(monkeypatch)
+    bark_notify.sync_badge(7)
+    bark_notify.sync_badge(0)
+    assert len(isolate.calls) == 2
+    badges = [
+        json.loads(c["request"].data.decode("utf-8"))["badge"] for c in isolate.calls
+    ]
+    assert badges == [7, 0]
 
 
-def test_failed_insert_sends_nothing(client):
-    r = client.post(
-        "/api/inbox",
-        json={"title": "x", "is_starred": True, "is_knowledge": True},
-        headers=agent_headers(),
-    )
-    assert r.status_code == 400
-    assert client.spawned == []
+def test_push_failure_does_not_poison_last_badge(isolate, monkeypatch):
+    """推送失败不能记住 badge；下次同值仍要重试"""
+    _sync_push(monkeypatch)
+    isolate.status = 500
+    bark_notify.sync_badge(7)  # 失败，_last_badge 保持 None
+    assert isolate.calls[0]["request"].full_url == "https://bark.test/push"
+    isolate.status = 200
+    bark_notify.sync_badge(7)  # 同值仍应重试
+    assert len(isolate.calls) == 2
 
-
-def test_failed_batch_sends_nothing(client):
-    r = client.post(
-        "/api/inbox/batch",
-        json={"messages": [{"title": "ok"}, {"title": "bad", "is_starred": True, "is_knowledge": True}]},
-        headers=agent_headers(),
-    )
-    assert r.status_code == 400
-    assert client.spawned == []

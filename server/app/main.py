@@ -70,6 +70,17 @@ def get_message_or_404(conn, message_id: int) -> dict:
     return db.row_to_dict(row)
 
 
+# 未读数口径：与小程序「未读」文件夹、/api/stats 完全一致（is_read = 0）。
+# 后端四分类互斥逻辑见 database.py 的 ARCHIVED_SQL 注释；此处直接复用 stats 现成查询，
+# 不另起口径（不额外排除 is_starred / is_knowledge）。
+UNREAD_SQL = "SELECT COUNT(*) FROM messages WHERE is_read = 0"
+
+
+def _count_unread(conn) -> int:
+    """复用 /api/stats 的现成 count 查询，返回当前未读数（整数）"""
+    return int(conn.execute(UNREAD_SQL).fetchone()[0])
+
+
 # ---------------------------------------------------------------------------
 # 健康检查 & 认证
 # ---------------------------------------------------------------------------
@@ -160,12 +171,14 @@ def push_message(
     with db.get_conn() as conn:
         msg_id, vault_name = insert_message(conn, msg)
         data = get_message_or_404(conn, msg_id) if msg.is_knowledge else None
+        # 同一事务内读取「入库后」的未读数，口径与 /api/stats 一致
+        unread = _count_unread(conn)
     # 事务提交后再触发同步：后台任务必须读到已落库的行
     if msg.is_knowledge and data is not None:
         background_tasks.add_task(kb_webhook.trigger_kb_sync, data, vault_name)
-    # 入库成功后再发 Bark 提醒：守护线程异步推送，不阻塞响应。
-    # 写库失败时异常直接抛出，根本走不到这一行 —— 失败绝不发提醒。
-    bark_notify.notify_new_message(msg.source, msg.extra)
+    # 入库成功后再同步 Bark 角标：badge = 入库后的未读数。守护线程异步推送，
+    # 不阻塞响应；写库失败时异常直接抛出，根本走不到这一行 —— 失败绝不推角标。
+    bark_notify.notify_new_message(msg.source, msg.extra, unread)
     return {"id": msg_id, "message": "created"}
 
 
@@ -189,10 +202,12 @@ def push_batch(
             ids.append(msg_id)
             if msg.is_knowledge:
                 kb_tasks.append((get_message_or_404(conn, msg_id), vault_name))
+        # 全部入库后读一次「入库后」的未读数：一次请求只推一次，不逐条算
+        unread = _count_unread(conn)
     for data, vault_name in kb_tasks:
         background_tasks.add_task(kb_webhook.trigger_kb_sync, data, vault_name)
-    # 批量：一次请求最多发一条「N 条新消息」，不逐条轰炸（同样只在事务提交后发）
-    bark_notify.notify_batch([(m.source, m.extra) for m in batch.messages])
+    # 批量：一次请求最多发一条，badge = 入库后的未读数（同样只在事务提交后发）
+    bark_notify.notify_batch([(m.source, m.extra) for m in batch.messages], unread)
     return {"ids": ids, "count": len(ids), "message": "created"}
 
 
@@ -306,6 +321,9 @@ def update_message(
 
     entering_kb = False
     vault_name: str | None = None
+    # 只有 is_read 变化才改变未读数；其它 PATCH 不查库、不推角标
+    should_sync_badge = "is_read" in fields
+    unread: int | None = None
 
     with db.get_conn() as conn:
         before = get_message_or_404(conn, message_id)
@@ -343,7 +361,13 @@ def update_message(
 
         conn.execute(f"UPDATE messages SET {set_clause} WHERE id = ?", values)
         data = get_message_or_404(conn, message_id)
+        if should_sync_badge:
+            # 同一事务内读更新后的未读数；一个请求只算一次、只推一次
+            unread = _count_unread(conn)
 
+    if should_sync_badge and unread is not None:
+        # 单条标记已读/未读后同步角标（值未变则由 bark_notify 内部去重）
+        bark_notify.sync_badge(unread)
     if entering_kb:
         background_tasks.add_task(kb_webhook.trigger_kb_sync, data, vault_name)
     return MessageOut(**data)
@@ -360,6 +384,10 @@ def delete_message(message_id: int, _: None = Depends(require_user_token)) -> No
             raise HTTPException(status_code=404, detail="Message not found")
         conn.execute("DELETE FROM share_tokens WHERE message_id = ?", (message_id,))
         conn.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+        # 删除可能带走一条未读：同一事务内重算未读数
+        unread = _count_unread(conn)
+    # 删除成功后同步角标（值未变则由 bark_notify 内部去重，不重复推）
+    bark_notify.sync_badge(unread)
 
 
 @app.post("/api/inbox/{message_id}/kb-sync", response_model=MessageOut, tags=["inbox"])
@@ -480,7 +508,7 @@ def stats(_: None = Depends(require_user_token)) -> StatsOut:
     """统计概览：总数、未读、收藏、知识库、来源分布、热门标签"""
     with db.get_conn() as conn:
         total = conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
-        unread = conn.execute("SELECT COUNT(*) FROM messages WHERE is_read = 0").fetchone()[0]
+        unread = _count_unread(conn)
         starred = conn.execute("SELECT COUNT(*) FROM messages WHERE is_starred = 1").fetchone()[0]
         knowledge = conn.execute(
             "SELECT COUNT(*) FROM messages WHERE is_knowledge = 1"
