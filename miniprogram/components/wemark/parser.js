@@ -233,7 +233,24 @@ function parse(md, options){
 		}
 	};
 
+	// 当前正在聚合的表格块；用 remarkable 的 table_open/table_close 作为边界，
+	// 把同一张表的所有 table_tr 收进一个 table 块，整表才能作为一个容器横向滑动。
+	// 不同表格之间即使只隔一个空行也不会被合并。
+	var currentTable = null;
+
 	tokens.forEach(function(token, index){
+		if(token.type === 'table_open'){
+			currentTable = { type: 'table', isArray: true, content: [] };
+			return;
+		}
+		if(token.type === 'table_close'){
+			if(currentTable && currentTable.content.length){
+				renderList.push(currentTable);
+			}
+			currentTable = null;
+			return;
+		}
+
 		// 标记是否刚进入li，如果刚进入，可以加符号/序号，否则不加
 		var firstInLi = false;
 		if(token.type === 'paragraph_open' && tokens[index-1] && tokens[index-1].type === 'list_item_open'){
@@ -250,7 +267,11 @@ function parse(md, options){
 			}else{
 				block.isArray = false;
 			}
-			renderList.push(block);
+			if(currentTable && block.type === 'table_tr'){
+				currentTable.content.push(block);
+			}else{
+				renderList.push(block);
+			}
 		});
 	});
 
