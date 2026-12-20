@@ -1,8 +1,10 @@
-"""Bark 角标指示器：iOS 主屏 Bark 图标角标 = 小程序「未读」数量（静默、不弹横幅）。
+"""Bark 通知：新消息弹横幅并归档 + 角标同步静默。
 
 设计要点：
 - 只用标准库 urllib.request / urllib.error，不引入任何第三方依赖。
-- 所有推送统一 passive + isArchive=0 + badge；保留 title/body/group，通知中心可辨识。
+- 新消息（单条 / 批量）：level=active + isArchive=1 + badge=N，弹横幅、进 Bark 历史；
+  body 只显示来源友好名，不带消息正文。
+- 已读 / 删除引起的未读数变化：level=passive + isArchive=0 + badge=N，只静默同步角标。
 - 推送跑在守护线程里（超时 8 秒），**不阻塞请求**；任何异常只 logger.warning 一行，
   绝不抛到请求线程、绝不影响入库返回。
 - BARK_PUSH_URL 或 BARK_DEVICE_KEY 任一为空 = 未配置：直接 return，
@@ -27,11 +29,16 @@ logger = get_logger("bark")
 # 拉长超时没有代价。故意不做自动重试：客户端超时 ≠ 没送达。
 TIMEOUT_SEC = 8
 
-# 通知固定字段：静默、不留历史，但要看得出是什么
+# 通知固定字段
 TITLE = "AI 收件箱"
 GROUP = "ai-inbox"
-LEVEL = "passive"   # 不弹横幅、不响、不亮屏
-IS_ARCHIVE = 0      # 不进 Bark App 的消息历史
+LEVEL_SILENT = "passive"   # 静默：不弹横幅、不响、不亮屏
+LEVEL_ALERT = "active"     # 新消息：弹横幅、响铃
+IS_ARCHIVE_SILENT = 0      # 不进 Bark App 的消息历史
+IS_ARCHIVE_ALERT = 1       # 进 Bark App 的消息历史
+# 兼容旧名字：_push() 默认走静默角标同步
+LEVEL = LEVEL_SILENT
+IS_ARCHIVE = IS_ARCHIVE_SILENT
 
 # 没有 source（或只有空白）时的兜底文案
 FALLBACK_BODY = "新消息"
@@ -77,12 +84,29 @@ def _is_muted(extra: Any) -> bool:
     return isinstance(extra, dict) and extra.get("notify") is False
 
 
-def _build_body(source: Any) -> str:
-    """新消息文案：{来源友好名} · 新消息；没有 source 就只发「新消息」"""
+def _label(source: Any) -> str:
+    """source → 友好名；映射不到就原样显示；没有 source 用兜底文案"""
     raw = str(source or "").strip()
     if not raw:
         return FALLBACK_BODY
-    return f"{SOURCE_LABELS.get(raw, raw)} · 新消息"
+    return SOURCE_LABELS.get(raw, raw)
+
+
+def _build_body(source: Any) -> str:
+    """新消息文案：仅来源友好名；没有 source 就只发「新消息」"""
+    return _label(source)
+
+
+def _build_batch_body(items: Iterable[tuple[Any, Any]]) -> str | None:
+    """批量新消息文案：未静音条目的来源友好名去重后用「、」连接；全静音返回 None"""
+    labels: list[str] = []
+    for source, extra in items:
+        if _is_muted(extra):
+            continue
+        labels.append(_label(source))
+    if not labels:
+        return None
+    return "、".join(dict.fromkeys(labels))
 
 
 def _badge_body(n: int) -> str:
@@ -104,8 +128,17 @@ def _configured() -> bool:
     return _endpoint() is not None
 
 
-def _push(body: str, badge: int = 0) -> None:
-    """同步推一条 Bark 静默角标。**只在后台线程里调用**，任何异常只记一行 warning。"""
+def _push(
+    body: str,
+    badge: int = 0,
+    *,
+    level: str = LEVEL_SILENT,
+    is_archive: int = IS_ARCHIVE_SILENT,
+) -> None:
+    """同步推一条 Bark 通知。**只在后台线程里调用**，任何异常只记一行 warning。
+
+    - level / is_archive 决定横幅与历史：默认静默角标同步；新消息传 active + 1。
+    """
     global _last_badge
     endpoint = _endpoint()
     if endpoint is None:
@@ -116,8 +149,8 @@ def _push(body: str, badge: int = 0) -> None:
         "title": TITLE,
         "body": body,
         "group": GROUP,
-        "level": LEVEL,
-        "isArchive": IS_ARCHIVE,
+        "level": level,
+        "isArchive": int(is_archive),
         "badge": int(badge),
     }
     try:
@@ -143,16 +176,41 @@ def _push(body: str, badge: int = 0) -> None:
         logger.warning("Bark 提醒异常：%s", _sanitize(f"{type(exc).__name__}: {exc}"))
 
 
-def _spawn(body: str, badge: int = 0) -> None:
-    """起一个守护线程发静默角标，立即返回；未配置就什么都不做（不打日志）"""
+def _spawn(
+    body: str,
+    badge: int = 0,
+    *,
+    level: str = LEVEL_SILENT,
+    is_archive: int = IS_ARCHIVE_SILENT,
+) -> None:
+    """起一个守护线程发通知，立即返回；未配置就什么都不做（不打日志）"""
     if not _configured():
         return
     try:
         threading.Thread(
-            target=_push, args=(body, badge), name="bark-notify", daemon=True
+            target=_push,
+            args=(body, badge),
+            kwargs={"level": level, "is_archive": is_archive},
+            name="bark-notify",
+            daemon=True,
         ).start()
     except Exception as exc:  # noqa: BLE001 - 连线程都起不来也不能影响入库返回
         logger.warning("Bark 提醒未启动：%s", _sanitize(f"{type(exc).__name__}: {exc}"))
+
+
+def _dispatch(
+    unread_count: int,
+    body: str,
+    *,
+    level: str,
+    is_archive: int,
+) -> None:
+    """统一入口：与上一次成功推送的 badge 相同则跳过，否则起后台线程推送"""
+    global _last_badge
+    n = max(0, int(unread_count))
+    if _last_badge == n:
+        return
+    _spawn(body, n, level=level, is_archive=is_archive)
 
 
 def sync_badge(unread_count: int, body: str | None = None) -> None:
@@ -161,28 +219,42 @@ def sync_badge(unread_count: int, body: str | None = None) -> None:
     - unread_count：变更后重新查出的未读数（口径 = /api/stats 的 is_read=0）。
     - body：通知中心文案；缺省用短文案「未读 {n}」，归零为「已全部读完」。
     - 与上一次成功推送的 badge 相同则跳过，避免重复推同一个数字；归零也照常推。
+    - 始终 passive + isArchive=0，不会弹横幅、不进 Bark 历史。
     """
-    global _last_badge
     n = max(0, int(unread_count))
-    if _last_badge == n:
-        return
-    _spawn(body if body is not None else _badge_body(n), n)
+    _dispatch(
+        n,
+        body if body is not None else _badge_body(n),
+        level=LEVEL_SILENT,
+        is_archive=IS_ARCHIVE_SILENT,
+    )
 
 
 def notify_new_message(source: Any = None, extra: Any = None, unread_count: int = 0) -> None:
-    """单条入库成功后的角标入口：badge = 入库后的未读数（立即返回）"""
+    """单条入库成功后的通知入口：弹横幅 + 进 Bark 历史 + badge = 入库后的未读数（立即返回）"""
     if _is_muted(extra):
         return
-    sync_badge(unread_count, body=_build_body(source))
+    _dispatch(
+        unread_count,
+        _build_body(source),
+        level=LEVEL_ALERT,
+        is_archive=IS_ARCHIVE_ALERT,
+    )
 
 
 def notify_batch(items: Iterable[tuple[Any, Any]], unread_count: int = 0) -> None:
-    """批量入库后的角标入口：一次请求最多推一条，badge = 入库后的未读数。
+    """批量入库后的通知入口：一次请求最多推一条，弹横幅 + 进历史 + badge = 入库后的未读数。
 
     items 是 [(source, extra), ...]。被静音（extra.notify is False）的条目不计入文案；
+    文案是未静音条目的来源友好名去重后用「、」连接（如「Gemini 资讯」「油管播客、B站播客」）；
     全部被静音时直接跳过。
     """
-    count = sum(1 for _source, extra in items if not _is_muted(extra))
-    if count <= 0:
+    body = _build_batch_body(items)
+    if body is None:
         return
-    sync_badge(unread_count, body=f"{count} 条新消息")
+    _dispatch(
+        unread_count,
+        body,
+        level=LEVEL_ALERT,
+        is_archive=IS_ARCHIVE_ALERT,
+    )

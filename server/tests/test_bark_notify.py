@@ -106,12 +106,12 @@ def bark_logs():
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("source, label", EXPECTED_LABELS)
 def test_build_body_uses_friendly_label(source, label):
-    assert bark_notify._build_body(source) == f"{label} · 新消息"
+    assert bark_notify._build_body(source) == label
 
 
 def test_build_body_alert_source_is_mapped():
     """告警类 source 平时 0 条，必须预先映射，否则真出事时看不出是告警"""
-    assert bark_notify._build_body("podcast-sync-warning") == "同步告警 · 新消息"
+    assert bark_notify._build_body("podcast-sync-warning") == "同步告警"
 
 
 @pytest.mark.parametrize("source", [None, "", "   ", 0, False])
@@ -120,7 +120,7 @@ def test_build_body_without_source_falls_back(source):
 
 
 def test_build_body_unknown_source_kept_verbatim():
-    assert bark_notify._build_body("brand-new-source") == "brand-new-source · 新消息"
+    assert bark_notify._build_body("brand-new-source") == "brand-new-source"
 
 
 def test_source_labels_table_is_sane():
@@ -258,21 +258,46 @@ def test_notify_new_message_muted_does_not_spawn(monkeypatch):
 
 def test_notify_new_message_spawns_friendly_body(monkeypatch):
     spawned: list[tuple] = []
-    monkeypatch.setattr(bark_notify, "_spawn", lambda body, badge: spawned.append((body, badge)))
+    monkeypatch.setattr(
+        bark_notify,
+        "_spawn",
+        lambda body, badge=0, **kw: spawned.append((body, badge, kw)),
+    )
     bark_notify.notify_new_message("podcast-sync-warning", None, unread_count=3)
-    assert spawned == [("同步告警 · 新消息", 3)]
+    assert spawned == [
+        ("同步告警", 3, {"level": "active", "is_archive": 1})
+    ]
 
 
 def test_notify_batch_counts_only_unmuted(monkeypatch):
     spawned: list[tuple] = []
-    monkeypatch.setattr(bark_notify, "_spawn", lambda body, badge: spawned.append((body, badge)))
-    bark_notify.notify_batch([("a", None), ("b", {"notify": False}), ("c", {})], unread_count=5)
-    assert spawned == [("2 条新消息", 5)]
+    monkeypatch.setattr(
+        bark_notify,
+        "_spawn",
+        lambda body, badge=0, **kw: spawned.append((body, badge, kw)),
+    )
+    bark_notify.notify_batch(
+        [("a", None), ("b", {"notify": False}), ("c", {})], unread_count=5
+    )
+    assert spawned == [("a、c", 5, {"level": "active", "is_archive": 1})]
+
+
+def test_notify_batch_uses_friendly_labels_and_dedupes(monkeypatch):
+    spawned: list[tuple] = []
+    monkeypatch.setattr(
+        bark_notify,
+        "_spawn",
+        lambda body, badge=0, **kw: spawned.append((body, badge, kw)),
+    )
+    bark_notify.notify_batch(
+        [("gemini", None), ("gemini", {}), ("podcast-youtube", None)], unread_count=2
+    )
+    assert spawned == [("Gemini 资讯、油管播客", 2, {"level": "active", "is_archive": 1})]
 
 
 def test_notify_batch_all_muted_sends_nothing(monkeypatch):
-    spawned: list[str] = []
-    monkeypatch.setattr(bark_notify, "_spawn", spawned.append)
+    spawned: list[tuple] = []
+    monkeypatch.setattr(bark_notify, "_spawn", lambda *a, **k: spawned.append((a, k)))
     bark_notify.notify_batch([("a", {"notify": False})])
     assert spawned == []
 
@@ -281,18 +306,19 @@ def test_spawn_starts_daemon_thread(monkeypatch):
     started: list[tuple] = []
 
     class _FakeThread:
-        def __init__(self, target=None, args=(), name=None, daemon=None):
-            started.append((target, args, name, daemon))
+        def __init__(self, target=None, args=(), kwargs=None, name=None, daemon=None):
+            started.append((target, args, kwargs, name, daemon))
 
         def start(self):
             pass
 
     monkeypatch.setattr(bark_notify.threading, "Thread", _FakeThread)
-    bark_notify._spawn("同步告警 · 新消息", 4)
+    bark_notify._spawn("同步告警", 4, level="active", is_archive=1)
     assert len(started) == 1
-    target, args, name, daemon = started[0]
+    target, args, kwargs, name, daemon = started[0]
     assert target is bark_notify._push
-    assert args == ("同步告警 · 新消息", 4)
+    assert args == ("同步告警", 4)
+    assert kwargs == {"level": "active", "is_archive": 1}
     assert name == "bark-notify" and daemon is True
 
 
@@ -301,8 +327,8 @@ def test_spawn_unconfigured_starts_no_thread(monkeypatch):
     started: list[tuple] = []
 
     class _FakeThread:
-        def __init__(self, target=None, args=(), name=None, daemon=None):
-            started.append((target, args, name, daemon))
+        def __init__(self, target=None, args=(), kwargs=None, name=None, daemon=None):
+            started.append((target, args, kwargs, name, daemon))
 
         def start(self):
             pass
@@ -319,7 +345,9 @@ def _sync_push(monkeypatch):
     """把 _spawn 改成同步调用 _push：urlopen 已被 isolate 打桩不会真出网，
     同时 _push 收到 200 后会更新 _last_badge，便于验证去重。"""
     monkeypatch.setattr(
-        bark_notify, "_spawn", lambda body, badge: bark_notify._push(body, badge)
+        bark_notify,
+        "_spawn",
+        lambda body, badge=0, **kw: bark_notify._push(body, badge, **kw),
     )
 
 
@@ -338,12 +366,25 @@ def test_payload_contract_is_silent_badge(isolate):
 
 
 def test_badge_equals_unread_count(isolate, monkeypatch):
-    """新消息推送的 badge = 入库后的未读数（由 main.py 查询后传入）"""
+    """新消息推送的 badge = 入库后的未读数（由 main.py 查询后传入），且弹横幅 + 进历史"""
     _sync_push(monkeypatch)
     bark_notify.notify_new_message("podcast-youtube", None, unread_count=7)
     payload = json.loads(isolate.calls[0]["request"].data.decode("utf-8"))
     assert payload["badge"] == 7
-    assert payload["body"] == "油管播客 · 新消息"
+    assert payload["body"] == "油管播客"
+    assert payload["level"] == "active"
+    assert payload["isArchive"] == 1
+
+
+def test_sync_badge_stays_silent(isolate, monkeypatch):
+    """已读 / 删除后的角标同步必须保持 passive + isArchive=0，不弹横幅、不进历史"""
+    _sync_push(monkeypatch)
+    bark_notify.sync_badge(3)
+    payload = json.loads(isolate.calls[0]["request"].data.decode("utf-8"))
+    assert payload["level"] == "passive"
+    assert payload["isArchive"] == 0
+    assert payload["badge"] == 3
+    assert payload["body"] == "未读 3"
 
 
 def test_sync_badge_skips_unchanged_value(isolate, monkeypatch):
