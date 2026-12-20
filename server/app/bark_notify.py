@@ -10,7 +10,8 @@
 - BARK_PUSH_URL 或 BARK_DEVICE_KEY 任一为空 = 未配置：直接 return，
   不报错、不打任何日志。
 - 用模块级 _last_badge 记住「上一次成功推送的 badge 值」（进程内存，不入库）：
-  未读数没变就不重复推同一个数字。
+  仅静默角标同步（passive / isArchive=0）在未读数没变时跳过，避免重复推同一个数字；
+  新消息横幅（active / isArchive=1）不受 _last_badge 去重限制，每次都推送。
 - 任何日志都不得打印 BARK_DEVICE_KEY；异常信息里若混入密钥会被脱敏替换。
 """
 import json
@@ -69,8 +70,9 @@ SOURCE_LABELS: dict[str, str] = {
 MAX_ERROR_LEN = 200
 
 # 上一次「成功推送」的 badge 值（进程内存，不入库）。None = 本进程尚未成功推送过。
-# 只在 _push() 收到 HTTP 200 后更新；未配置时永远是 None，因此每次调用都会走 _spawn，
-# 而 _spawn 会静默返回，不打日志。
+# 只在 _push() 收到 HTTP 200 后更新；仅用于静默角标同步（sync_badge）的去重，
+# 新消息横幅（notify_new_message / notify_batch）不受它限制，始终推送。
+# 未配置时永远是 None，因此每次调用都会走 _spawn，而 _spawn 会静默返回，不打日志。
 _last_badge: int | None = None
 
 
@@ -209,10 +211,12 @@ def _dispatch(
     level: str,
     is_archive: int,
 ) -> None:
-    """统一入口：与上一次成功推送的 badge 相同则跳过，否则起后台线程推送"""
+    """统一入口：静默角标同步与上一次成功推送的 badge 相同则跳过；
+    新消息横幅（active / isArchive=1）不做 badge 去重，始终起后台线程推送。"""
     global _last_badge
     n = max(0, int(unread_count))
-    if _last_badge == n:
+    is_silent = level == LEVEL_SILENT and int(is_archive) == IS_ARCHIVE_SILENT
+    if is_silent and _last_badge == n:
         return
     _spawn(body, n, level=level, is_archive=is_archive)
 
@@ -222,7 +226,8 @@ def sync_badge(unread_count: int, body: str | None = None) -> None:
 
     - unread_count：变更后重新查出的未读数（口径 = /api/stats 的 is_read=0）。
     - body：通知中心文案；缺省用短文案「未读 {n}」，归零为「已全部读完」。
-    - 与上一次成功推送的 badge 相同则跳过，避免重复推同一个数字；归零也照常推。
+    - 仅静默角标同步（passive / isArchive=0）与上一次成功推送的 badge 相同则跳过，
+      避免重复推同一个数字；归零也照常推。
     - 始终 passive + isArchive=0，不会弹横幅、不进 Bark 历史。
     """
     n = max(0, int(unread_count))

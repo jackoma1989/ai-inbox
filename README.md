@@ -73,3 +73,11 @@ ai-inbox/
 | 部署文档 | `1.2.1` |
 
 本仓库暂未附加开源许可证。
+
+## 改动记录
+
+### 2026-12-20 · 新消息横幅不再被未读数去重吞掉
+
+- 改了什么：`server/app/bark_notify.py` 的 `_dispatch()` 仅对静默角标同步（`level=passive` 且 `isArchive=0`）按 `_last_badge` 去重；`notify_new_message` / `notify_batch` 的新消息横幅（`level=active`、`isArchive=1`）只要未被静音就始终推送，badge 仍为当前未读数。`_last_badge` 仍只在 HTTP 200 后更新。
+- 为什么：iOS 剪藏（`source=ios-clip`）默认 `is_read=True`，入库后未读数仍为 0；此前已推过 `badge=0`，`_last_badge` 去重导致所有新消息横幅被直接跳过，Bark 无 `/push`。
+- 怎么验证的：补充 `server/tests/test_bark_notify.py` 用例覆盖 badge 未变时 alert 仍推送、批量 alert、alert 后 `_last_badge` 更新、失败不污染、静默同值仍跳过、静音仍跳过；本地离线 pytest 全部通过（123 passed）。

@@ -438,3 +438,73 @@ def test_push_failure_does_not_poison_last_badge(isolate, monkeypatch):
     bark_notify.sync_badge(7)  # 同值仍应重试
     assert len(isolate.calls) == 2
 
+
+# --------------------------------------------------------------------------- #
+# 新消息横幅不受 _last_badge 去重限制（2026-12-20 线上问题：剪藏未读=0 被吞）
+# --------------------------------------------------------------------------- #
+def test_alert_pushes_even_when_badge_unchanged(isolate, monkeypatch):
+    """_last_badge 已是 0（例如之前推过归零）时，新消息横幅仍必须推送"""
+    _sync_push(monkeypatch)
+    bark_notify.sync_badge(0)
+    assert bark_notify._last_badge == 0
+    bark_notify.notify_new_message("ios-clip", None, unread_count=0)
+    assert len(isolate.calls) == 2
+    payload = json.loads(isolate.calls[1]["request"].data.decode("utf-8"))
+    assert payload["badge"] == 0
+    assert payload["body"] == "iOS 剪藏"
+    assert payload["level"] == "active"
+    assert payload["isArchive"] == 1
+
+
+def test_alert_batch_pushes_even_when_badge_unchanged(isolate, monkeypatch):
+    """批量新消息在 badge 未变时同样推送，且先前的横幅不压掉后续横幅"""
+    _sync_push(monkeypatch)
+    bark_notify.sync_badge(3)
+    bark_notify.notify_batch([("ios-clip", None)], unread_count=3)
+    bark_notify.notify_new_message("ios-clip", None, unread_count=3)
+    assert len(isolate.calls) == 3
+    for call in isolate.calls[1:]:
+        payload = json.loads(call["request"].data.decode("utf-8"))
+        assert payload["badge"] == 3
+        assert payload["level"] == "active"
+        assert payload["isArchive"] == 1
+
+
+def test_alert_updates_last_badge_after_200(isolate, monkeypatch):
+    """新消息横幅推送成功后更新 _last_badge，且随后同 badge 的静默同步仍被跳过"""
+    _sync_push(monkeypatch)
+    bark_notify.notify_new_message("ios-clip", None, unread_count=2)
+    assert bark_notify._last_badge == 2
+    bark_notify.sync_badge(2)
+    assert len(isolate.calls) == 1
+
+
+def test_alert_failure_keeps_last_badge(isolate, monkeypatch):
+    """新消息横幅失败（非 200）不更新 _last_badge，也不影响下次静默同步去重"""
+    _sync_push(monkeypatch)
+    bark_notify.sync_badge(0)
+    assert bark_notify._last_badge == 0
+    isolate.status = 500
+    bark_notify.notify_new_message("ios-clip", None, unread_count=0)
+    assert bark_notify._last_badge == 0
+    isolate.status = 200
+    bark_notify.sync_badge(0)  # 仍是 0，跳过
+    assert len(isolate.calls) == 2
+
+
+def test_sync_badge_skips_after_alert_same_badge_unchanged(isolate, monkeypatch):
+    """alert 之后 sync_badge 同值仍跳过，只有 alert 能突破去重"""
+    _sync_push(monkeypatch)
+    bark_notify.notify_new_message("ios-clip", None, unread_count=0)
+    bark_notify.sync_badge(0)
+    assert len(isolate.calls) == 1
+
+
+def test_muted_alert_still_skips_even_when_not_deduped(isolate, monkeypatch):
+    """静音的新消息即使不走 badge 去重也必须跳过"""
+    _sync_push(monkeypatch)
+    bark_notify.sync_badge(0)
+    bark_notify.notify_new_message("ios-clip", {"notify": False}, unread_count=0)
+    bark_notify.notify_batch([("ios-clip", {"notify": False})], unread_count=0)
+    assert len(isolate.calls) == 1
+
