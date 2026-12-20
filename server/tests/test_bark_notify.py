@@ -31,6 +31,10 @@ EXPECTED_LABELS = [
     ("qas", "QAS 日报"),
     ("workbuddy-checkin", "WorkBuddy 签到"),
     ("ios-clip", "iOS 剪藏"),
+    ("quick-chat-research", "语音 GT 调研"),
+    ("tokyo-cli-selfupdate", "CLI 更新"),
+    ("cli-mirror", "CLI 镜像"),
+    ("agentphone", "AgentPhone"),
 ]
 
 
